@@ -29,6 +29,10 @@ def slicer_dir() -> Path:
     return root() / "slicer"
 
 
+def materials_dir() -> Path:
+    return root() / "materials"
+
+
 def builds_dir() -> Path:
     return root() / "builds"
 

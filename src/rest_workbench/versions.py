@@ -12,6 +12,9 @@ A version file holds:
 - ``[adjust]``: a move of this version's rest in its own frame, applied after
   the inherited or absolute placement (see ``placement``).
 - ``[[prints]]``: physical prints of this version, with feedback and scores.
+
+Resolving a version applies a material's fit (see ``materials``) beneath its
+design; the material defaults to the workbench's.
 """
 
 import datetime
@@ -26,7 +29,7 @@ from typing import Any
 import tomlkit
 from build123d import Location
 
-from . import paths, shoulders
+from . import materials, paths, records, shoulders
 from .config import Table, deep_merge
 from .design import DESIGN_KEYS, Design
 from .placement import Adjustment, absolute_violin_location, adjust, rest_pose
@@ -99,13 +102,23 @@ class Resolved:
     chain: list[Version]
     """Root first, this version last."""
     design_table: Table
+    """The merged design with the material's fit applied."""
     violin_location: Location
+    material: materials.Material
     steps: list[Table] = field(default_factory=list)
     """How the placement was reached, root first, for records."""
 
     @property
     def id(self) -> str:
         return self.version.id
+
+    @property
+    def version_design(self) -> Table:
+        """The design the version chain sets itself, without the material's fit."""
+        design: Table = {}
+        for version in self.chain:
+            design = deep_merge(design, version.own_design())
+        return design
 
     @cached_property
     def design(self) -> Design:
@@ -122,8 +135,8 @@ class Resolved:
         return rest_pose(self.violin_location, self.violin_mount())
 
 
-def resolve(version_id: str) -> Resolved:
-    """Merge design tables down the parent chain and compose placements."""
+def resolve(version_id: str, material: str | None = None) -> Resolved:
+    """Merge design tables down the parent chain, apply a material's fit and compose placements."""
     chain: list[Version] = []
     seen: set[str] = set()
     current: str | None = version_id
@@ -155,7 +168,8 @@ def resolve(version_id: str) -> Resolved:
             location = adjust(location, resolved_design.violin_mount(violin), move)
             steps.append({"version": version.id, "adjust": version.data["adjust"]})
     assert location is not None
-    return Resolved(chain[-1], chain, design, location, steps)
+    profile = materials.load(material)
+    return Resolved(chain[-1], chain, materials.apply_fit(design, profile.fit), location, profile, steps)
 
 
 def lineage(versions: list[Version]) -> Iterator[tuple[int, Version]]:
@@ -205,30 +219,12 @@ def create(
 
 def record_print(version_id: str, record: Table) -> None:
     """Append a ``[[prints]]`` entry, keeping the file's comments and layout."""
-    version = load(version_id)
-    document = tomlkit.parse(version.path.read_text())
-    prints = document.get("prints")
-    if prints is None:
-        prints = tomlkit.aot()
-        document["prints"] = prints
-    entry = tomlkit.table()
-    for key, value in record.items():
-        entry[key] = value
-    prints.append(entry)
-    version.path.write_text(tomlkit.dumps(document))
+    records.append(load(version_id).path, record)
 
 
 def update_print(version_id: str, match: Callable[[Table], bool], updates: Table) -> bool:
     """Set ``updates`` on the latest ``[[prints]]`` entry ``match`` accepts; False if none does."""
-    version = load(version_id)
-    document = tomlkit.parse(version.path.read_text())
-    for entry in reversed(document.get("prints", [])):
-        if match(dict(entry)):
-            for key, value in updates.items():
-                entry[key] = value
-            version.path.write_text(tomlkit.dumps(document))
-            return True
-    return False
+    return records.update(load(version_id).path, match, updates)
 
 
 def parse_assignment(text: str) -> Table:

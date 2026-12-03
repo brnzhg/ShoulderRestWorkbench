@@ -7,10 +7,10 @@ gui = ["flatpak", "run", "com.bambulab.BambuStudio"]
 # System presets that slicer profiles name; Bambu Studio keeps them updated here.
 profiles = "~/.var/app/com.bambulab.BambuStudio/config/BambuStudio/system/BBL"
 
-[slicer.parts]
-# Default slicer profile (slicer/<name>.toml) for each printable group.
-rest = "petg-rest"
-legs = "petg-legs"
+[materials]
+# Material profile (materials/<name>.toml) used when a command gets no --material.
+# A material names the slicer profiles for each part and the filament-dependent fit.
+default = "petg-basic"
 
 [printer]
 # Printing from srw over the LAN (LAN-only Developer Mode). Host, serial and

@@ -9,7 +9,7 @@ from build123d import Pos
 
 from .config import flatten
 from .placement import describe, relative_move
-from .versions import Resolved, Version, all_versions, lineage, resolve
+from .versions import Resolved, Version, all_versions, lineage, load, resolve
 
 
 def latest_scores(version: Version) -> dict[str, Any]:
@@ -35,8 +35,19 @@ def tree_lines() -> list[str]:
     return lines
 
 
+def row_material(version: Version) -> str | None:
+    """The material of the print the row's scores come from; None for the default."""
+    for record in reversed(version.prints):
+        if record.get("scores"):
+            return record.get("material")
+    return None
+
+
 def row(resolved: Resolved) -> dict[str, Any]:
-    """One dataset row: metadata, scores, rest pose on the shoulder and every design parameter."""
+    """One dataset row: metadata, scores, rest pose on the shoulder and every design parameter.
+
+    Design values include the material's fit, from the material of the scored print.
+    """
     version = resolved.version
     design = resolved.design
     violin = design.violin_outline()
@@ -49,6 +60,7 @@ def row(resolved: Resolved) -> dict[str, Any]:
         "summary": version.summary,
         "verdict": version.data.get("verdict", ""),
         "prints": len(version.prints),
+        "material": resolved.material.name,
     }
     data.update({f"score.{k}": v for k, v in latest_scores(version).items()})
     for axis, value in zip("xyz", placed["position"], strict=True):
@@ -68,7 +80,9 @@ def row(resolved: Resolved) -> dict[str, Any]:
 
 def dataset(versions: Iterable[str] | None = None, *, varying: bool = False) -> list[dict[str, Any]]:
     ids = list(versions) if versions is not None else [v.id for v in all_versions()]
-    rows = [row(resolve(version_id)) for version_id in ids]
+    rows = []
+    for version_id in ids:
+        rows.append(row(resolve(version_id, row_material(load(version_id)))))
     if varying and len(rows) > 1:
         keep = {"id", "parent", "summary"}
         columns = {key for r in rows for key in r}
@@ -88,9 +102,9 @@ def to_csv(rows: list[dict[str, Any]]) -> str:
     return buffer.getvalue()
 
 
-def diff(a: str, b: str, *, pivot: str = "legs_midpoint") -> dict[str, Any]:
+def diff(a: str, b: str, *, pivot: str = "legs_midpoint", material: str | None = None) -> dict[str, Any]:
     """Design parameters that differ, and how the rest moved from a to b in a's frame."""
-    first, second = resolve(a), resolve(b)
+    first, second = resolve(a, material), resolve(b, material)
     flat_a, flat_b = flatten(first.design.table), flatten(second.design.table)
     changes = {
         key: (flat_a.get(key), flat_b.get(key))

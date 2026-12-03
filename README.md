@@ -18,8 +18,10 @@ Run commands with `uv run srw <command>` (or activate `.venv`). `srw --help` lis
 
 - **Shoulder** (`shoulders/<name>/`): a scan's STEP casts and `shoulder.toml`, which levels the scan and sets the base point for placement angles.
 - **Version** (`versions/vNNN.toml`): one rest design and its placement on the shoulder. A version names a `parent` and stores only what changed, so lineage records what was tried and why. The version id is engraved under the tail, so a printed prototype maps back to its file.
-- **Slicer profile** (`slicer/<name>.toml`): Bambu Studio presets plus overrides. `workbench.toml` picks one per printable group (`rest`, `legs`). A print is a version sliced with a profile; the print record keeps both.
-- **Build** (`builds/<id>/`, not committed): STEP and STL exports, renders, slices and a `manifest.json` with every parameter, the rest's pose on the shoulder and the commits that produced it.
+- **Material** (`materials/<name>.toml`): everything that changes with the filament. It sets the slicer profile for each printable part and the leg clearances that depend on how the filament prints. Any version can be built in any material; `workbench.toml` names the default, and `--material` picks another.
+- **Slicer profile** (`slicer/<name>.toml`): Bambu Studio presets plus overrides, chosen per part by the material.
+- **Build** (`builds/<id>/<material>/`, not committed): STEP and STL exports, renders, slices and a `manifest.json` with every parameter, the material's fit, the rest's pose on the shoulder and the commits that produced it.
+- **Print**: a version built and sliced in a material. Its record in the version file keeps the material, its fit values, the slice and the commits.
 
 ## Version files
 
@@ -49,7 +51,7 @@ The rest frame is the violin outline's: **x** runs along the rest toward the hea
 
 A root version has an absolute `[placement]` instead: either fitted angles (`angle`, `level`, `roll`, `offset`, from the shoulder's `placement_base`) or a direct `position` and `rotation` of the violin mount frame. A child may also give `[placement]` to start over from an absolute pose.
 
-Design tables mirror the library's parameter dataclasses: `[rest]` is `WRestParameters` (`[rest.path]`, `[rest.head]`, `[rest.head.left_cap]`, `[rest.head.stripes]`, `[rest.tail]`), and `[legs.leg]`, `[legs.cavity]` and `[legs.rod_retention]` are the hinge leg's. Set a cap, stripes, rod retention or the engraving to `false` to turn it off. `srw info vNNN --full` prints every value, including library defaults. See `src/rest_workbench/design.py` for the extra workbench keys.
+Design tables mirror the library's parameter dataclasses: `[rest]` is `WRestParameters` (`[rest.path]`, `[rest.head]`, `[rest.head.left_cap]`, `[rest.head.stripes]`, `[rest.tail]`), and `[legs.leg]`, `[legs.cavity]` and `[legs.rod_retention]` are the hinge leg's. Set a cap, stripes, rod retention or the engraving to `false` to turn it off. Leave leg clearances to the material: a version's own `[legs]` values override the material's, and `srw info` lists any that do. `srw info vNNN --full` prints every value, including library defaults. See `src/rest_workbench/design.py` for the extra workbench keys.
 
 ## Iterating
 
@@ -57,16 +59,55 @@ Design tables mirror the library's parameter dataclasses: `[rest]` is `WRestPara
 srw list                                   # version tree, prints, verdicts, scores
 srw new v001 -m "Head 2 deg toward front" --rotate 0,0,2 --pivot right_leg
 srw new v002 -m "Steeper left cap" --set rest.head.left_cap.angle=34
-srw build v003                             # builds/v003/: rest.stl, fit.png, rest.png, ...
+srw build v003                             # builds/v003/petg-basic/: rest.stl, fit.png, rest.png, ...
 srw compare v002 v003                      # overlay in v002's frame, v002 ghosted
 srw diff v002 v003                         # parameter changes and the rest's move
 srw slice v003                             # --parts rest,legs; --profile petg-rest
 srw print v003                             # start it on the printer (or srw open, then Print)
-srw printed v003 --material "PETG Basic, black"   # record a print started by hand
+srw printed v003 --spool "PETG Basic, black"   # record a print started by hand
 srw table --varying -o builds/dataset.csv  # every version: parameters, pose, scores
 ```
 
-`srw render vNNN --views ... --ghost shoulder` renders other views, and `srw view vNNN` opens the fitted scene in the OCP CAD Viewer.
+`srw render vNNN --views ... --ghost shoulder` renders other views, and `srw view vNNN` opens the fitted scene in the OCP CAD Viewer. Every build, slice and print command takes `--material`.
+
+## Materials and fit coupons
+
+How the leg, rod and rest body fit together depends on the filament as much as on the design, so leg clearances live in material files rather than in versions:
+
+```toml
+description = "Bambu PETG Basic on the P1S, 0.4 mm nozzle"
+
+[slicer]                 # slicer profile per part; the coupon uses the rest's unless set
+rest = "petg-rest"
+legs = "petg-legs"
+
+[fit.legs.cavity]        # the pocket cut into the rest body
+clearance = 0.1
+rod_slot_clearance = 0.1
+
+[fit.legs.leg]           # the printed leg
+rod_bore_clearance = 0.3
+
+[fit.legs.rod_retention] # sizes the bumps; only a version turns them on
+interference = 0.10
+
+[[prints]]               # fit-coupon prints, added by srw print / srw printed
+coupon_label = "C1"
+feedback = """Rod snaps in firmly; leg swings freely."""
+```
+
+A build applies library defaults, then the material's fit, then the version's own design. Only `[fit.legs.leg]` (and its `kun` nut slot), `[fit.legs.cavity]` and `[fit.legs.rod_retention]` are allowed.
+
+To tune a material, print fit coupons instead of whole rests. A coupon is a small block with one leg pocket and rod channel, printed with a leg on the same plate in about 20 minutes:
+
+```sh
+srw coupon --material petg-basic           # build and slice; uses the latest version's leg design
+srw print v003 --part coupon --material petg-basic
+srw printed v003 --parts coupon --material petg-basic   # if started by hand
+srw materials                              # each material's fit and its last coupon
+```
+
+Each coupon is engraved C1, C2, ... in the order its prints are recorded, and its record goes in the material file with the fit values it was built with. Edit the material's fit, print the next coupon, and repeat until the leg seats and swings well and the rod snaps in. Changing a material rebuilds every version built in it.
 
 ## Slicing
 

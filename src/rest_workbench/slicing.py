@@ -31,10 +31,18 @@ from pathlib import Path
 from typing import Any
 
 from . import paths, settings
-from .build import Build
+from .build import Build, job_name
 
-PARTS = {"rest": ("rest_stl", 1), "legs": ("leg_stl", 2)}
-"""Each printable group: the build file and how many copies go on the plate."""
+PARTS = {
+    "rest": [("rest_stl", 1)],
+    "legs": [("leg_stl", 2)],
+    "coupon": [("coupon_stl", 1), ("leg_stl", 1)],
+}
+"""Each printable group: build files and how many copies of each go on the plate.
+
+The coupon's build (``build_coupon``) holds its own leg, so one short print
+tests the leg, rod and cavity together.
+"""
 CATEGORIES = {"printer": "machine", "process": "process", "filament": "filament"}
 
 
@@ -154,8 +162,7 @@ class SliceResult:
 def slice_part(built: Build, part: str, profile: SlicerProfile) -> SliceResult:
     if part not in PARTS:
         raise ValueError(f"Unknown part {part!r}; choose from {sorted(PARTS)}")
-    file_key, copies = PARTS[part]
-    model = built.file(file_key)
+    models = [str(built.file(key)) for key, copies in PARTS[part] for _ in range(copies)]
     work = built.directory / "slice" / f"{part}-{profile.name}"
     if work.exists():
         shutil.rmtree(work)
@@ -170,14 +177,15 @@ def slice_part(built: Build, part: str, profile: SlicerProfile) -> SliceResult:
         preset_files[kind].write_text(json.dumps(preset, indent=1))
 
     version_id = built.manifest["version"]
-    output_name = f"{version_id}-{part}.gcode.3mf"
+    material = built.manifest["material"]["name"]
+    output_name = f"{job_name(version_id, material, part)}.gcode.3mf"
     command = [
         *settings.slicer_command(),
         "--slice", "0", "--arrange", "1", "--orient", "0", "--allow-rotations",
         "--load-settings", f"{preset_files['printer']};{preset_files['process']}",
         "--load-filaments", str(preset_files["filament"]),
         "--outputdir", str(work), "--export-3mf", output_name,
-        *[str(model)] * copies,
+        *models,
     ]
     completed = subprocess.run(command, capture_output=True, text=True, check=False)
     (work / "slicer.log").write_text(completed.stdout + completed.stderr)
@@ -193,7 +201,8 @@ def slice_part(built: Build, part: str, profile: SlicerProfile) -> SliceResult:
     summary = {
         "version": version_id,
         "part": part,
-        "copies": copies,
+        "material": material,
+        "models": [Path(m).name for m in models],
         "profile": profile.name,
         "slicer_version": _slicer_version(output),
         "presets": profile.presets,

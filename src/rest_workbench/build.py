@@ -1,7 +1,8 @@
 """Build a version: export printable parts and a fitted scene, render previews, write a manifest.
 
-Everything goes to ``builds/<id>/`` (ignored by git; rebuildable from the
-version file and the recorded commits):
+Everything goes to ``builds/<id>/<material>/``, since a material's fit
+changes the leg cavities (ignored by git; rebuildable from the version and
+material files and the recorded commits):
 
 - ``rest.step`` / ``rest.stl``: the rest body in its local frame / in print
   pose, mounting face down on the bed.
@@ -12,6 +13,10 @@ version file and the recorded commits):
 
 A build is skipped when its manifest already matches the version's design,
 placement and the workbench and library sources.
+
+``build_coupon`` makes the material's fit coupon for a version's legs in
+``coupon/`` below that: ``coupon.stl`` and ``leg.stl`` in print pose, and
+``coupon.png``. It needs no shoulder or rest body, so it takes seconds.
 """
 
 import datetime
@@ -53,8 +58,17 @@ class Build:
         return self.directory / self.manifest["files"][name]
 
 
-def build_dir(version_id: str) -> Path:
-    return paths.builds_dir() / version_id
+def build_dir(version_id: str, material: str) -> Path:
+    return paths.builds_dir() / version_id / material
+
+
+def coupon_dir(version_id: str, material: str) -> Path:
+    return build_dir(version_id, material) / "coupon"
+
+
+def job_name(version_id: str, material: str, part: str) -> str:
+    """The name a part's slice and printer job carry, such as v003-petg-basic-rest."""
+    return f"{version_id}-{material}-{part}"
 
 
 def fingerprint(resolved: Resolved) -> str:
@@ -74,8 +88,13 @@ def fingerprint(resolved: Resolved) -> str:
     return digest.hexdigest()[:16]
 
 
-def existing(version_id: str) -> Build | None:
-    manifest_path = build_dir(version_id) / "manifest.json"
+def existing(version_id: str, material: str | None = None, part: str = "rest") -> Build | None:
+    """The last build holding ``part`` (the coupon has its own), if any."""
+    from .materials import default_name
+
+    material = material or default_name()
+    directory = coupon_dir(version_id, material) if part == "coupon" else build_dir(version_id, material)
+    manifest_path = directory / "manifest.json"
     if not manifest_path.is_file():
         return None
     manifest = json.loads(manifest_path.read_text())
@@ -127,14 +146,14 @@ def on_bed(part: Part, rotation: Rotation, label: str) -> Part:
 
 def build(resolved: Resolved, *, force: bool = False, renders: bool = True) -> Build:
     key = fingerprint(resolved)
-    previous = existing(resolved.id)
+    previous = existing(resolved.id, resolved.material.name)
     if not force and previous is not None and previous.manifest.get("fingerprint") == key and all(
         (previous.directory / name).is_file() for name in previous.manifest["files"].values()
     ) and (previous.manifest.get("renders") or not renders):
         return previous
 
     started = time.monotonic()
-    out = build_dir(resolved.id)
+    out = build_dir(resolved.id, resolved.material.name)
     out.mkdir(parents=True, exist_ok=True)
     fitted = construct(resolved)
     design, shoulder, violin, rest, leg = (
@@ -170,6 +189,7 @@ def build(resolved: Resolved, *, force: bool = False, renders: bool = True) -> B
         "version": resolved.id,
         "summary": resolved.version.summary,
         "lineage": [version.id for version in resolved.chain],
+        "material": _material_record(resolved),
         "built": datetime.datetime.now().isoformat(timespec="seconds"),
         "build_seconds": round(time.monotonic() - started, 1),
         "fingerprint": key,
@@ -188,6 +208,87 @@ def build(resolved: Resolved, *, force: bool = False, renders: bool = True) -> B
             "rest_volume_cm3": round(rest.part.volume / 1000, 3),
             "rest_print_size_mm": _xyz(size),
             "leg_volume_cm3": round(leg.part.volume / 1000, 3),
+        },
+        "provenance": {
+            "workbench": paths.git_state(paths.root()),
+            "library": paths.git_state(paths.library_dir()),
+        },
+        "files": files,
+    }
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2, default=str) + "\n")
+    return Build(out, manifest, skipped=False)
+
+
+def _material_record(resolved: Resolved) -> dict[str, Any]:
+    from .materials import fit_values
+
+    material = resolved.material
+    return {
+        "name": material.name,
+        "description": material.description,
+        "fit": fit_values(material.fit, resolved.design_table),
+    }
+
+
+def coupon_fingerprint(resolved: Resolved, label: str, wall: float) -> str:
+    digest = hashlib.sha256()
+    digest.update(json.dumps(
+        [resolved.design.table["legs"], label, wall], sort_keys=True, default=str,
+    ).encode())
+    for source in (
+        *sorted((paths.library_dir() / "src").rglob("*.py")),
+        *sorted((paths.root() / "src").rglob("*.py")),
+    ):
+        digest.update(source.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def build_coupon(resolved: Resolved, *, force: bool = False, renders: bool = True) -> Build:
+    """The material's fit coupon for the version's legs, engraved with the next coupon label."""
+    from shoulder_rest.parts.engraving.text_engraving import text_engraving
+    from shoulder_rest.parts.leg.fit_coupon import fit_coupon
+
+    material = resolved.material
+    label, wall = material.coupon_label(), material.coupon_wall
+    key = coupon_fingerprint(resolved, label, wall)
+    previous = existing(resolved.id, material.name, "coupon")
+    if not force and previous is not None and previous.manifest.get("fingerprint") == key and all(
+        (previous.directory / name).is_file() for name in previous.manifest["files"].values()
+    ) and (previous.manifest.get("renders") or not renders):
+        return previous
+
+    started = time.monotonic()
+    out = coupon_dir(resolved.id, material.name)
+    out.mkdir(parents=True, exist_ok=True)
+    leg = resolved.design.hinge_leg()
+    coupon, site = fit_coupon(leg, wall=wall, label=text_engraving(label, font_size=5))
+    files = {"coupon_step": "coupon.step", "coupon_stl": "coupon.stl", "leg_stl": "leg.stl"}
+    export_step(coupon, out / files["coupon_step"])
+    # The coupon stands as printed: mounting face on the bed, like a rest body.
+    export_stl(on_bed(coupon, Rotation(0, 0, 0), "Fit coupon"), out / files["coupon_stl"],
+               STL_TOLERANCE, STL_ANGULAR_TOLERANCE)
+    export_stl(on_bed(leg.part, LEG_PRINT_ROTATION, "Hinge leg"), out / files["leg_stl"],
+               STL_TOLERANCE, STL_ANGULAR_TOLERANCE)
+    if renders:
+        from shoulder_rest.render import render
+
+        files["coupon_png"] = "coupon.png"
+        render([coupon, site.leg()], out / files["coupon_png"], views=REST_VIEWS, ghost=["coupon"])
+
+    manifest = {
+        "version": resolved.id,
+        "part": "coupon",
+        "label": label,
+        "material": _material_record(resolved),
+        "built": datetime.datetime.now().isoformat(timespec="seconds"),
+        "build_seconds": round(time.monotonic() - started, 1),
+        "fingerprint": key,
+        "renders": renders,
+        "design": {"legs": resolved.design.table["legs"]},
+        "geometry": {
+            "coupon_size_mm": _xyz(coupon.bounding_box().size),
+            "coupon_volume_cm3": round(coupon.volume / 1000, 3),
+            "wall_mm": wall,
         },
         "provenance": {
             "workbench": paths.git_state(paths.root()),

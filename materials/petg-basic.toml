@@ -1,0 +1,32 @@
+description = "Bambu PETG Basic on the P1S, 0.4 mm nozzle"
+notes = """
+Fit values start at the library defaults. Tune them with fit coupons
+(srw coupon), then record how the leg, rod and cavity fit on each coupon's
+[[prints]] entry below.
+"""
+
+[slicer]
+rest = "petg-rest"    # also the coupon's, so its cavity prints like the rest's
+legs = "petg-legs"
+
+[coupon]
+wall = 1.0            # mm of extra material around the leg's housing guide
+
+# Clearances that depend on the filament. A version's own [legs] values win
+# over these; leave clearances out of versions.
+[fit.legs.leg]
+rod_bore_clearance = 0.3          # leg bore around the rod, on the diameter
+
+[fit.legs.leg.kun]
+nut_slot_width = 8.65             # nut slot in the leg's nut block
+nut_slot_height = 3.4
+
+[fit.legs.cavity]
+clearance = 0.1                   # leg sides and nose in the rest's pocket
+bottom_clearance = 0.1            # below the leg's knuckle
+rod_slot_clearance = 0.1          # rod channel width, on the diameter
+rod_slot_radius_clearance = 0.1   # rod channel's outer bend
+rod_length_clearance = 1.0        # rod channel length, total for both ends
+
+[fit.legs.rod_retention]
+interference = 0.10               # bumps pinch the channel this much below the rod diameter

@@ -10,13 +10,25 @@ The usual loop: the player prints a version, tries it, and reports back. You rec
 2. **Make the next version** with `srw new <parent> -m "<intent>"`. Prefer one idea per version so the comparison stays readable. State the intent and the feedback behind it in `summary`; put longer reasoning in `notes`.
    - Placement feedback ("dig in at the front", "slides toward my neck", "sits too high") becomes `--shift`, `--rotate` and `--pivot` in the rest frame. Pick the pivot the player would hold still, such as the leg that already feels right.
    - Shape feedback becomes `--set` overrides of rest parameters, such as cap angles, head widths and outline strokes.
+   - Fit feedback on the legs ("rod won't snap in", "leg wobbles in its pocket", "nut won't go in") is about the material, not the version. See "Tuning a material" below.
    - Small steps: about 1 to 3 mm and 1 to 3 degrees, unless the player asks for more.
-3. **Build and inspect.** Run `srw build`, then look at `builds/<id>/fit.png` and `rest.png` and run `srw compare <parent> <id>`. Check that the change reads as intended and nothing else moved. When fillets, caps or stripes fail at a new pose, adjust them in the same version and say so in `notes`. Never loosen a library validation to make a version build.
+3. **Build and inspect.** Run `srw build`, then look at `builds/<id>/<material>/fit.png` and `rest.png` and run `srw compare <parent> <id>`. Check that the change reads as intended and nothing else moved. When fillets, caps or stripes fail at a new pose, adjust them in the same version and say so in `notes`. Never loosen a library validation to make a version build.
 4. **Slice** with `srw slice <id>` (add `--parts legs` only when the player wants new legs). Report print time and grams.
 5. **Print** only when the player asked for this version to be printed, or said that you may print what you make. See "Printing" below.
 6. **Commit** the version file, and any feedback edits, as you go.
 
 To find where to look next, use `srw table --varying` (one row per version: parameters, rest pose on the shoulder, scores) and `srw diff`. Lineage matters: compare a version with its parent before comparing it with distant relatives.
+
+## Tuning a material
+
+Leg clearances live in `materials/<name>.toml` under `[fit]`, apart from versions, so that fitting the rest to the player and fitting parts to a filament stay separate.
+
+1. Record the player's fit feedback on the coupon's `[[prints]]` entry in the material file, or on the rest print's entry when it came from a full rest.
+2. Change the material's `[fit]` values in small steps, about 0.05 mm, one concern at a time: the leg's pocket (`cavity.clearance`, `bottom_clearance`), the rod channel (`rod_slot_clearance`, `rod_retention.interference`), the leg's bore (`leg.rod_bore_clearance`) or the nut slot (`leg.kun`). Explain the change in the material's `notes`.
+3. `srw coupon --material <name>` builds and slices the next coupon. Look at `coupon.png` in its build. Print it the same way as a rest (see "Printing"), with `--part coupon`.
+4. Never put clearances in a version to fix a fit problem. Commit the material file with its print records.
+
+A new filament gets a new material file, copied from the closest existing one, and a coupon before any rest is printed in it.
 
 ## Printing
 
@@ -44,6 +56,6 @@ Run `uv run python -m unittest discover -s tests`, `uv run mypy src tests` and `
 
 ## Files
 
-- `versions/`, `shoulders/`, `slicer/`, `workbench.toml`: tracked data and settings.
+- `versions/`, `materials/`, `shoulders/`, `slicer/`, `workbench.toml`: tracked data and settings.
 - `builds/`: generated output, ignored. Rebuild it rather than committing it.
 - `ShoulderRest/`: the library submodule.

@@ -23,10 +23,3 @@ def slicer_gui_command() -> list[str]:
 
 def slicer_profiles_dir() -> Path:
     return Path(settings()["slicer"]["profiles"]).expanduser()
-
-
-def default_profile(part: str) -> str:
-    profiles: dict[str, str] = settings()["slicer"]["parts"]
-    if part not in profiles:
-        raise ValueError(f"No default slicer profile for {part!r} in workbench.toml [slicer.parts]")
-    return profiles[part]

@@ -129,6 +129,8 @@ class VersionTests(unittest.TestCase):
         shutil.copy(REPO / "workbench.toml", root)
         for name in ("shoulders", "ShoulderRest", "slicer", "src"):
             (root / name).symlink_to(REPO / name)
+        (root / "materials").mkdir()
+        shutil.copy(REPO / "materials" / "petg-basic.toml", root / "materials")
         (root / "versions").mkdir()
         shutil.copy(REPO / "versions" / "v001.toml", root / "versions")
         os.environ["SRW_ROOT"] = str(root)
@@ -193,6 +195,44 @@ class VersionTests(unittest.TestCase):
         self.assertEqual(parse_assignment("rest.head.stripes=false"), {"rest": {"head": {"stripes": False}}})
         self.assertEqual(parse_assignment("legs.rod_retention={}"), {"legs": {"rod_retention": {}}})
 
+    def test_material_fit_sits_between_defaults_and_version(self) -> None:
+        from rest_workbench import materials, versions
+
+        (self.root / "materials" / "tight.toml").write_text(
+            '[slicer]\nrest = "petg-rest"\nlegs = "petg-legs"\n'
+            "[fit.legs.cavity]\nclearance = 0.05\nbottom_clearance = 0.05\n"
+            "[fit.legs.rod_retention]\ninterference = 0.2\n"
+        )
+        tight = versions.resolve("v001", "tight")
+        self.assertEqual(tight.design.legs["cavity"]["clearance"], 0.05)
+        self.assertEqual(tight.design.legs["rod_retention"]["interference"], 0.2)
+        self.assertEqual(versions.resolve("v001").design.legs["cavity"]["clearance"], 0.1)
+        self.assertEqual(materials.load("tight").profile("coupon"), "petg-rest")
+
+        versions.create("v001", summary="Own clearance, no retention", overrides={
+            "legs": {"cavity": {"clearance": 0.3}, "rod_retention": False},
+        })
+        child = versions.resolve("v002", "tight")
+        self.assertEqual(child.design.legs["cavity"]["clearance"], 0.3)
+        self.assertEqual(child.design.legs["cavity"]["bottom_clearance"], 0.05)
+        self.assertIs(child.design.legs["rod_retention"], False)
+        self.assertEqual(materials.overridden(child.material.fit, child.version_design), ["legs.cavity.clearance"])
+
+        (self.root / "materials" / "bad.toml").write_text("[fit.rest.head]\ndepth = 1\n")
+        with self.assertRaises(ValueError):
+            materials.load("bad")
+
+    def test_coupon_prints_go_to_the_material(self) -> None:
+        import tomllib
+
+        from rest_workbench import records
+
+        path = self.root / "materials" / "petg-basic.toml"
+        records.append(path, {"parts": ["coupon"], "printer_job": "v001-petg-basic-coupon", "outcome": "started"})
+        self.assertEqual(records.update_job("v001-petg-basic-coupon", {"outcome": "finished"}), path)
+        self.assertEqual(tomllib.loads(path.read_text())["prints"][0]["outcome"], "finished")
+        self.assertIsNone(records.update_job("v001-petg-basic-coupon", {"outcome": "failed"}))
+
     def test_smoke_build(self) -> None:
         """Catch interface drift between the workbench and the library."""
         from rest_workbench import versions
@@ -202,6 +242,18 @@ class VersionTests(unittest.TestCase):
         self.assertTrue(result.file("rest_stl").stat().st_size > 0)
         self.assertEqual(result.manifest["design"]["rest"]["tail"]["engraving"], {"text": "v001"})
         self.assertTrue(build(versions.resolve("v001"), renders=False).skipped)
+        self.assertEqual(result.directory, self.root / "builds" / "v001" / "petg-basic")
+        self.assertEqual(result.manifest["material"]["fit"]["legs.cavity.clearance"], 0.1)
+
+    def test_coupon_build(self) -> None:
+        from rest_workbench import versions
+        from rest_workbench.build import build_coupon
+
+        result = build_coupon(versions.resolve("v001"), renders=False)
+        self.assertEqual(result.manifest["label"], "C1")
+        self.assertTrue(result.file("coupon_stl").stat().st_size > 0)
+        self.assertTrue(result.file("leg_stl").stat().st_size > 0)
+        self.assertTrue(build_coupon(versions.resolve("v001"), renders=False).skipped)
 
 
 if __name__ == "__main__":

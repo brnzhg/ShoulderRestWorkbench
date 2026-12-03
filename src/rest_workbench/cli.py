@@ -10,7 +10,7 @@ from typing import Any
 
 import tomlkit
 
-from . import catalog, versions
+from . import catalog, materials, records, versions
 from .config import Table, deep_merge
 
 
@@ -26,9 +26,14 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 
 def cmd_info(args: argparse.Namespace) -> None:
-    resolved = versions.resolve(args.version)
+    resolved = versions.resolve(args.version, args.material)
     print(f"# {resolved.id}: {resolved.version.summary}")
     print(f"# lineage: {' -> '.join(v.id for v in resolved.chain)}")
+    material = resolved.material
+    print(f"# material: {material.name} ({material.description})")
+    shadowed = materials.overridden(material.fit, resolved.version_design)
+    if shadowed:
+        print(f"# the version overrides the material's fit for: {', '.join(shadowed)}")
     table = resolved.design.table if args.full else resolved.design_table
     print(tomlkit.dumps(_tomlable(table)))
     print("# placement steps")
@@ -70,9 +75,9 @@ def cmd_build(args: argparse.Namespace) -> None:
     from .build import build
 
     for version_id in args.versions:
-        result = build(versions.resolve(version_id), force=args.force, renders=not args.no_render)
+        result = build(versions.resolve(version_id, args.material), force=args.force, renders=not args.no_render)
         state = "up to date" if result.skipped else f"built in {result.manifest['build_seconds']} s"
-        print(f"{version_id}: {state} -> {result.directory}")
+        print(f"{version_id} in {result.manifest['material']['name']}: {state} -> {result.directory}")
         geometry = result.manifest["geometry"]
         print(f"  rest {geometry['rest_volume_cm3']} cm3, print size {geometry['rest_print_size_mm']} mm")
 
@@ -82,13 +87,13 @@ def cmd_render(args: argparse.Namespace) -> None:
 
     from .build import build_dir, construct
 
-    resolved = versions.resolve(args.version)
+    resolved = versions.resolve(args.version, args.material)
     fitted = construct(resolved)
     shapes = [fitted.scene((args.left_angle, args.right_angle))]
     if args.housings:
         fitted.rest.add(fitted.rest.left.housing)
         fitted.rest.add(fitted.rest.right.housing)
-    output = args.output or build_dir(resolved.id) / "renders" / f"{args.name}.png"
+    output = args.output or build_dir(resolved.id, resolved.material.name) / "renders" / f"{args.name}.png"
     legend = render(
         shapes, output, views=args.views.split(","),
         hide=[w for w in args.hide.split(",") if w], ghost=[w for w in args.ghost.split(",") if w],
@@ -102,7 +107,7 @@ def cmd_compare(args: argparse.Namespace) -> None:
     from . import paths
     from .build import compare
 
-    resolved = [versions.resolve(v) for v in args.versions]
+    resolved = [versions.resolve(v, args.material) for v in args.versions]
     output = args.output or paths.builds_dir() / "compare" / f"{'-'.join(args.versions)}.png"
     compare(
         resolved, output, views=tuple(args.views.split(",")), shoulder_frame=args.shoulder_frame,
@@ -115,46 +120,90 @@ def cmd_view(args: argparse.Namespace) -> None:
 
     from .build import construct
 
-    fitted = construct(versions.resolve(args.version))
+    fitted = construct(versions.resolve(args.version, args.material))
     show(fitted.scene((args.left_angle, args.right_angle)))
 
 
+def _built(version: str, material: str | None, part: str, *, force: bool = False) -> Any:
+    """The current build holding ``part``, building it first if needed."""
+    from .build import build, build_coupon
+
+    resolved = versions.resolve(version, material)
+    return build_coupon(resolved, force=force) if part == "coupon" else build(resolved, force=force)
+
+
 def cmd_slice(args: argparse.Namespace) -> None:
-    from . import settings
-    from .build import build
     from .slicing import SlicerProfile, slice_part
 
-    built = build(versions.resolve(args.version))
+    material = materials.load(args.material)
     for part in args.parts.split(","):
-        profile = SlicerProfile.load(args.profile or settings.default_profile(part))
+        built = _built(args.version, material.name, part)
+        profile = SlicerProfile.load(args.profile or material.profile(part))
         result = slice_part(built, part, profile)
         s = result.summary
-        print(f"{part} ({profile.name}): {s['print_minutes']} min, {s['filament_g']} g -> {result.output}")
+        print(f"{part} ({material.name}, {profile.name}): {s['print_minutes']} min, "
+              f"{s['filament_g']} g -> {result.output}")
+
+
+def cmd_coupon(args: argparse.Namespace) -> None:
+    from .slicing import SlicerProfile, slice_part
+
+    version = args.version or versions.all_versions()[-1].id
+    material = materials.load(args.material)
+    built = _built(version, material.name, "coupon", force=args.force)
+    geometry = built.manifest["geometry"]
+    print(f"Coupon {built.manifest['label']} for {version}'s legs in {material.name}: "
+          f"{geometry['coupon_size_mm']} mm -> {built.directory}")
+    for key, value in built.manifest["material"]["fit"].items():
+        print(f"  {key} = {value}")
+    if args.no_slice:
+        return
+    profile = SlicerProfile.load(material.profile("coupon"))
+    result = slice_part(built, "coupon", profile)
+    s = result.summary
+    print(f"Sliced with {profile.name}: {s['print_minutes']} min, {s['filament_g']} g -> {result.output}")
+    print(f"Print it with: srw print {version} --part coupon --material {material.name}")
+
+
+def _latest(version: str, material: str | None, part: str) -> Any:
+    from .build import existing
+    from .slicing import latest_slice
+
+    built = existing(version, material, part)
+    return latest_slice(built, part) if built else None
 
 
 def cmd_open(args: argparse.Namespace) -> None:
-    from .build import existing
-    from .slicing import latest_slice, open_in_gui
+    from .slicing import open_in_gui
 
-    built = existing(args.version)
-    result = latest_slice(built, args.part) if built else None
+    result = _latest(args.version, args.material, args.part)
     if result is None:
         sys.exit(f"No current slice of {args.version} {args.part}; run srw slice first")
     open_in_gui(result.output)
     print(f"Opening {result.output} in Bambu Studio")
 
 
-def _print_record(version: str, parts: list[str], date: datetime.date) -> Table:
-    """A ``[[prints]]`` entry with the build's commits and the slices printed."""
+def _print_record(version: str, material: str | None, parts: list[str], date: datetime.date) -> Table:
+    """A ``[[prints]]`` entry with the build's commits, material fit and the slices printed."""
     from .build import existing
     from .slicing import latest_slice
 
-    built = existing(version)
+    if "coupon" in parts and parts != ["coupon"]:
+        raise ValueError("Record a coupon print on its own; it goes in the material file")
+    profile = materials.load(material)
+    built = existing(version, profile.name, parts[0])
     record: Table = {"date": date, "parts": parts}
+    if parts == ["coupon"]:
+        record["version"] = version
+    else:
+        record["material"] = profile.name
     if built is not None:
         provenance = built.manifest["provenance"]
         record["library_commit"] = provenance["library"]["commit"][:12]
         record["workbench_commit"] = provenance["workbench"]["commit"][:12]
+        if parts == ["coupon"]:
+            record["coupon_label"] = built.manifest["label"]
+        record["fit"] = built.manifest["material"]["fit"]
         found = [s for s in (latest_slice(built, part) for part in parts) if s is not None]
         if found:
             record["slicer_profiles"] = [s.profile for s in found]
@@ -164,25 +213,33 @@ def _print_record(version: str, parts: list[str], date: datetime.date) -> Table:
     return record
 
 
+def _save_record(version: str, material: str | None, record: Table) -> str:
+    """Coupon prints go in the material file, everything else in the version's; returns where."""
+    if record["parts"] == ["coupon"]:
+        name = materials.load(material).name
+        materials.record_print(name, record)
+        return f"materials/{name}.toml"
+    versions.record_print(version, record)
+    return f"versions/{version}.toml"
+
+
 def cmd_printed(args: argparse.Namespace) -> None:
     date = datetime.date.fromisoformat(args.date) if args.date else datetime.date.today()
-    record = _print_record(args.version, args.parts.split(","), date)
-    if args.material:
-        record["material"] = args.material
+    record = _print_record(args.version, args.material, args.parts.split(","), date)
+    if args.spool:
+        record["spool"] = args.spool
     record["feedback"] = args.feedback or ""
-    versions.record_print(args.version, record)
-    print(f"Recorded a print of {args.version}; add feedback and [prints.scores] in its file")
+    where = _save_record(args.version, args.material, record)
+    print(f"Recorded the print in {where}; add feedback and [prints.scores] there")
 
 
 def cmd_print(args: argparse.Namespace) -> None:
     from . import printer
-    from .build import existing
-    from .slicing import latest_slice
 
-    built = existing(args.version)
-    sliced = latest_slice(built, args.part) if built else None
+    sliced = _latest(args.version, args.material, args.part)
     if sliced is None:
-        sys.exit(f"No current slice of {args.version} {args.part}; run srw slice first")
+        command = "srw coupon" if args.part == "coupon" else "srw slice"
+        sys.exit(f"No current slice of {args.version} {args.part}; run {command} first")
     job = printer.JobSettings.load()
     facts = printer.slice_facts(sliced.output)
     with printer.session() as session:
@@ -198,14 +255,33 @@ def cmd_print(args: argparse.Namespace) -> None:
             return
         report = printer.start_print(session, sliced.output, sliced.output.name, job, checked.mapping)
     print(f"Started: printer is {report.get('gcode_state')}")
-    record = _print_record(args.version, [args.part], datetime.date.today())
+    record = _print_record(args.version, args.material, [args.part], datetime.date.today())
     record["started"] = datetime.datetime.now().replace(microsecond=0)
     record["printer_job"] = sliced.output.name.removesuffix(".gcode.3mf")
-    record["material"] = checked.material
+    record["spool"] = checked.material
     record["outcome"] = "started"
     record["feedback"] = ""
-    versions.record_print(args.version, record)
-    print(f"Recorded the print in {args.version}; follow it with srw printer watch")
+    where = _save_record(args.version, args.material, record)
+    print(f"Recorded the print in {where}; follow it with srw printer watch")
+
+
+def cmd_materials(args: argparse.Namespace) -> None:
+    from .config import flatten
+
+    default = materials.default_name()
+    for material in materials.all_materials():
+        mark = " (default)" if material.name == default else ""
+        print(f"{material.name}{mark}: {material.description}")
+        parts = ", ".join(f"{part} {material.profile(part)}" for part in materials.PARTS
+                          if part == "coupon" or part in material.data.get("slicer", {}))
+        print(f"  slicer: {parts}")
+        for key, value in flatten(material.fit).items():
+            print(f"  {key} = {value}")
+        coupons = material.prints
+        if coupons:
+            last = coupons[-1]
+            print(f"  coupons printed: {len(coupons)}; last {last.get('coupon_label', '?')} "
+                  f"{last.get('date', '')} {last.get('outcome', '')}: {last.get('feedback', '')!r}")
 
 
 def _save_snapshot(conn: Any, output: Path) -> Path:
@@ -293,18 +369,13 @@ def _watch(session: Any, args: argparse.Namespace) -> int:
 
 
 def _record_outcome(job: str, outcome: str, summary: dict[str, Any]) -> None:
-    """Fill in ``outcome`` on the version's print record for this job, if srw started it."""
-    version = job.split("-", 1)[0]
-    try:
-        updated = versions.update_print(
-            version, lambda r: r.get("printer_job") == job and r.get("outcome") == "started",
-            {"outcome": outcome, "ended": datetime.datetime.now().replace(microsecond=0)}
-            | ({"printer_error": summary["error"]} if summary["error"] else {}),
-        )
-    except ValueError:
-        return
-    if updated:
-        print(f"Recorded outcome {outcome!r} in {version}")
+    """Fill in ``outcome`` on the print record of this job, if srw started it."""
+    updates: Table = {"outcome": outcome, "ended": datetime.datetime.now().replace(microsecond=0)}
+    if summary["error"]:
+        updates["printer_error"] = summary["error"]
+    path = records.update_job(job, updates)
+    if path is not None:
+        print(f"Recorded outcome {outcome!r} in {path.parent.name}/{path.name}")
 
 
 def cmd_table(args: argparse.Namespace) -> None:
@@ -318,7 +389,7 @@ def cmd_table(args: argparse.Namespace) -> None:
 
 
 def cmd_diff(args: argparse.Namespace) -> None:
-    result = catalog.diff(args.a, args.b, pivot=args.pivot)
+    result = catalog.diff(args.a, args.b, pivot=args.pivot, material=args.material)
     for key, (before, after) in result["parameters"].items():
         print(f"{key}: {before} -> {after}")
     if not result["parameters"]:
@@ -332,14 +403,16 @@ def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(prog="srw", description=__doc__)
     commands = root.add_subparsers(required=True, metavar="command")
 
-    def command(name: str, handler: Any, help: str) -> argparse.ArgumentParser:
+    def command(name: str, handler: Any, help: str, *, material: bool = False) -> argparse.ArgumentParser:
         sub = commands.add_parser(name, help=help, description=help)
         sub.set_defaults(handler=handler)
+        if material:
+            sub.add_argument("--material", help="material profile in materials/ (default: workbench.toml's)")
         return sub
 
     command("list", cmd_list, "Show the version tree with prints, verdicts and scores")
 
-    sub = command("info", cmd_info, "Show a version's merged design, placement and prints")
+    sub = command("info", cmd_info, "Show a version's merged design, placement and prints", material=True)
     sub.add_argument("version")
     sub.add_argument("--full", action="store_true", help="include library defaults")
 
@@ -353,12 +426,12 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--set", action="append", metavar="KEY=VALUE",
                      help="design override, e.g. rest.head.left_cap.angle=28 (repeatable)")
 
-    sub = command("build", cmd_build, "Export STEP/STL, renders and a manifest to builds/<id>/")
+    sub = command("build", cmd_build, "Export STEP/STL, renders and a manifest to builds/<id>/<material>/", material=True)
     sub.add_argument("versions", nargs="+")
     sub.add_argument("--force", action="store_true")
     sub.add_argument("--no-render", action="store_true")
 
-    sub = command("render", cmd_render, "Render a version's fitted scene with custom views")
+    sub = command("render", cmd_render, "Render a version's fitted scene with custom views", material=True)
     sub.add_argument("version")
     sub.add_argument("--name", default="custom", help="output name under builds/<id>/renders/")
     sub.add_argument("-o", "--output", type=Path)
@@ -370,37 +443,45 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--left-angle", type=float, default=0)
     sub.add_argument("--right-angle", type=float, default=0)
 
-    sub = command("compare", cmd_compare, "Overlay rests on the shoulder; earlier ones ghosted")
+    sub = command("compare", cmd_compare, "Overlay rests on the shoulder; earlier ones ghosted", material=True)
     sub.add_argument("versions", nargs="+")
     sub.add_argument("-o", "--output", type=Path)
     sub.add_argument("--views", default="top,front,right,left,iso")
     sub.add_argument("--shoulder-frame", action="store_true",
                      help="view in the shoulder frame instead of the first rest's")
 
-    sub = command("view", cmd_view, "Show a version's fitted scene in the OCP CAD Viewer")
+    sub = command("view", cmd_view, "Show a version's fitted scene in the OCP CAD Viewer", material=True)
     sub.add_argument("version")
     sub.add_argument("--left-angle", type=float, default=0)
     sub.add_argument("--right-angle", type=float, default=0)
 
-    sub = command("slice", cmd_slice, "Build if needed, then slice parts with Bambu Studio")
+    sub = command("slice", cmd_slice, "Build if needed, then slice parts with Bambu Studio", material=True)
     sub.add_argument("version")
-    sub.add_argument("--parts", default="rest", help="comma-separated: rest, legs")
-    sub.add_argument("--profile", help="slicer profile name in slicer/ (default per part)")
+    sub.add_argument("--parts", default="rest", help="comma-separated: rest, legs, coupon")
+    sub.add_argument("--profile", help="slicer profile name in slicer/ (default: the material's per part)")
 
-    sub = command("open", cmd_open, "Open the latest slice in Bambu Studio to send it to the printer")
-    sub.add_argument("version")
-    sub.add_argument("--part", default="rest")
+    sub = command("coupon", cmd_coupon, "Build and slice a leg fit coupon to tune a material's clearances",
+                  material=True)
+    sub.add_argument("version", nargs="?", help="whose leg design to use (default: the latest version)")
+    sub.add_argument("--force", action="store_true")
+    sub.add_argument("--no-slice", action="store_true")
 
-    sub = command("printed", cmd_printed, "Record a print of a version, with its slice and commits")
+    command("materials", cmd_materials, "List materials: slicer profiles, fit and coupon prints")
+
+    sub = command("open", cmd_open, "Open the latest slice in Bambu Studio to send it to the printer", material=True)
     sub.add_argument("version")
-    sub.add_argument("--parts", default="rest")
+    sub.add_argument("--part", default="rest", help="rest, legs or coupon")
+
+    sub = command("printed", cmd_printed, "Record a print started by hand, with its slice, fit and commits", material=True)
+    sub.add_argument("version")
+    sub.add_argument("--parts", default="rest", help="rest, legs, or coupon (recorded in the material file)")
     sub.add_argument("--date", help="YYYY-MM-DD (default today)")
-    sub.add_argument("--material", help="e.g. 'Bambu PETG Basic, black'")
+    sub.add_argument("--spool", help="the filament used, e.g. 'Bambu PETG Basic, black'")
     sub.add_argument("--feedback", help="first impressions; edit the file for more")
 
-    sub = command("print", cmd_print, "Check the printer, upload the latest slice and start it (LAN Developer Mode)")
+    sub = command("print", cmd_print, "Check the printer, upload the latest slice and start it (LAN Developer Mode)", material=True)
     sub.add_argument("version")
-    sub.add_argument("--part", default="rest")
+    sub.add_argument("--part", default="rest", help="rest, legs or coupon")
     sub.add_argument("--spool", type=int, action="append",
                      help="ams_mapping slot per filament: 4*unit+tray from 0, 254 external (default: match type)")
     sub.add_argument("--dry-run", action="store_true", help="run the checks, send nothing")
@@ -434,7 +515,7 @@ def parser() -> argparse.ArgumentParser:
     sub.add_argument("--json", action="store_true")
     sub.add_argument("-o", "--output")
 
-    sub = command("diff", cmd_diff, "Parameter changes and rest move between two versions")
+    sub = command("diff", cmd_diff, "Parameter changes and rest move between two versions", material=True)
     sub.add_argument("a")
     sub.add_argument("b")
     sub.add_argument("--pivot", default="legs_midpoint")
