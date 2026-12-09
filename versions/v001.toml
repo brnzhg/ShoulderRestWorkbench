@@ -11,10 +11,10 @@ shoulder = "scan-2026-09"
 
 [placement]
 # Fitted angles from the scan's placement_base (see rest_workbench.placement).
-angle = 16
-level = -3.5
-roll = 28
-offset = [7, -1, 12]
+angle = 30
+level = -1.8
+roll = 17
+offset = [16, 21, 24]
 
 [violin]
 attachment_offset = 6
@@ -25,8 +25,8 @@ right_fraction = 0.41019865   # leg centers near (95.23, 14) and (-93.02, 22)
 left_fraction = 0.45864359
 
 [rest.path]
-strokes = [[40.6171, 10], [59.9499, -20.9148], [36.5554, 10]]   # [length mm, angle deg]
-right_extend = 20.3085
+strokes = [[40, 10], [60, -20], [36, 10]]   # [length mm, angle deg]
+right_extend = 21
 left_extend = 10
 
 [rest.head.left_cap]
@@ -37,7 +37,7 @@ blend = 6
 
 [rest.head.right_cap]
 angle = 24
-height = 26
+height = 20
 slope = 0
 blend = 6
 
