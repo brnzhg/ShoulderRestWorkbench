@@ -37,6 +37,8 @@ from shoulder_rest.parts.violin_outline.spline_violin_outline import (
 from .config import Table, to_dataclass, to_table
 
 DESIGN_KEYS = ("shoulder", "violin", "rest", "legs")
+STRIPE_LEG_CLEARANCE = 1.0
+"""Gap in mm between the right leg's opening and the first stripe's near edge."""
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,23 @@ class Design:
                 else to_dataclass(RodRetentionParameters, retention, "legs.rod_retention")
             ),
         )
+
+    def check_stripes_clear_leg(self, leg: HingeLeg) -> None:
+        """Bands in the first stripe must not cover the right leg's opening in the mounting face.
+
+        The right leg sits on the head, facing along it, so its cavity reaches
+        toward the stripes along mount +Y.
+        """
+        stripes = self.rest.head.stripes
+        if stripes is None:
+            return
+        opening = leg.tool.moved(leg.mount_location.inverse()).bounding_box().max.Y
+        needed = opening + STRIPE_LEG_CLEARANCE + stripes.width / 2
+        if stripes.start_distance < needed:
+            raise ValueError(
+                f"The first stripe would cover the right leg's opening, which reaches {opening:.1f} mm "
+                f"along the head; set rest.head.stripes.start_distance to at least {needed:.1f}"
+            )
 
     def geometry(self, violin: ViolinOutline, shoulder: Shoulder) -> RestGeometry:
         return w_rest_geometry(violin, shoulder, self.rest)

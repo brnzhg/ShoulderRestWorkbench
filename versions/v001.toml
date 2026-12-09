@@ -1,4 +1,4 @@
-summary = "Onshape Rest091126 / Rest4.1 / configuration 4S14, reconstructed"
+summary = "Onshape Rest091126 / Rest4.1 / configuration 4S14C, reconstructed"
 created = 2026-11-17
 notes = """
 Starting point reconstructed from the Onshape document
@@ -40,6 +40,13 @@ angle = 24
 height = 20
 slope = 0
 blend = 6
+
+[rest.head.stripes]       # rubber-band grooves across the head
+count = 3
+width = 6
+depth = 1.5
+start_distance = 20       # mm from the right leg center: just past the leg's opening
+end_distance = 15         # mm back from the head's end at the tail
 
 [rest.tail]
 engraving = "{id}"

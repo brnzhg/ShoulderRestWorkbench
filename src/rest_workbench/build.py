@@ -132,6 +132,7 @@ def construct(resolved: Resolved) -> Fitted:
     shoulder = resolved.scan.load(resolved.violin_location)
     violin = design.violin_outline()
     leg = design.hinge_leg()
+    design.check_stripes_clear_leg(leg)
     rest = Rest(design.geometry(violin, shoulder), leg)
     rest.part.label = f"{resolved.id} rest body"
     return Fitted(resolved.id, shoulder, violin, rest, leg)
