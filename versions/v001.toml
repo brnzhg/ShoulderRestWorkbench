@@ -41,12 +41,12 @@ height = 20
 slope = 0
 blend = 6
 
-[rest.head.stripes]       # rubber-band grooves across the head
-count = 3
-width = 6
+[rest.head.side_grooves]  # grooves up the sides for the small bands strapping the foam pad
+count = 2
+width = 2
 depth = 1.5
 start_distance = 20       # mm from the right leg center: just past the leg's opening
-end_distance = 15         # mm back from the head's end at the tail
+end_distance = 6          # mm back from the head's end at the tail
 
 [rest.tail]
 engraving = "{id}"
