@@ -50,6 +50,13 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "did you mean 'front_width'"):
             to_dataclass(WHeadParameters, {"front_widht": 3})
 
+    def test_side_grooves_replace_stripes(self) -> None:
+        head = to_dataclass(WHeadParameters, {"stripes": False, "side_grooves": {"count": 3}})
+        self.assertIsNone(head.stripes)
+        self.assertEqual((head.side_grooves.count, head.side_grooves.width) if head.side_grooves else None, (3, 2))
+        with self.assertRaisesRegex(ValueError, "not both"):
+            to_dataclass(WHeadParameters, {"stripes": {}, "side_grooves": {}})
+
     def test_flatten_indexes_arrays(self) -> None:
         self.assertEqual(
             flatten({"a": {"b": [[1, 2]], "c": 3}}), {"a.b.0.0": 1, "a.b.0.1": 2, "a.c": 3},
