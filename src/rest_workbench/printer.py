@@ -660,7 +660,7 @@ def start_print(
 ) -> dict[str, Any]:
     """Upload a sliced file, start it, and return the report once the printer has taken it."""
     upload(printer.conn, file, name)
-    printer.command(**print_command(name, job, mapping))
+    printer.publish({"print": {"sequence_id": "0", **print_command(name, job, mapping)}})
     stem = name.removesuffix(".gcode.3mf")
 
     def taken(report: dict[str, Any]) -> bool:
