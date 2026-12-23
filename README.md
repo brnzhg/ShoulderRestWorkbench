@@ -124,7 +124,7 @@ srw watch                          # follow the job; frames in builds/printer/<j
 p1s pause|resume|stop
 ```
 
-`srw print` sends the latest slice of a version, if it matches the current build, through `p1s print`, which checks the printer, nozzle and filament first. `--spool A2` picks a slot instead of matching the filament type. It cannot tell whether the build plate is empty, so look at a snapshot first. Printer setup and settings are in the p1s README.
+`srw print` sends the latest slice of a version, if it matches the current build, through `p1s print`, which checks the printer, nozzle and filament first. `--spool A2` picks a slot instead of matching the filament type. It cannot tell whether the build plate is empty, so check it first; a snapshot can miss a part once the bed has dropped. Printer setup and settings are in the p1s README.
 
 `srw watch` is `p1s watch` with the same exit codes; when the print ends it also writes `outcome` and `ended` on the print's record.
 

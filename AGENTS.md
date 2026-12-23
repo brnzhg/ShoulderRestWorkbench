@@ -35,7 +35,7 @@ A new filament gets a new material file, copied from the closest existing one, a
 The printer may be unattended, so check before starting, then follow the print.
 
 1. `p1s status`: the printer is idle with no errors.
-2. `p1s snapshot`, then look at the image. Print only if the build plate is on the bed and empty. A previous print, scraps or tools on the plate mean stop and tell the player.
+2. `p1s snapshot`, then look at the image. Print only if the build plate is on the bed and empty. A previous print, scraps or tools on the plate mean stop and tell the player. After a print the bed drops and a part can be below the camera's view, so also ask unless the player has said the plate is clear.
 3. `srw print <id> --dry-run`, then `srw print <id>`. If a check fails, report it. Do not work around it with `--spool` unless the player named a spool.
 4. Run `srw watch` in the background and look at the frames it names as they arrive. Check most closely around the first layer, about 10 minutes in, and near the end of tall parts. Spaghetti, a part loose or knocked over, an empty plate partway through, or a blob growing on the nozzle are failures. Then run `p1s pause` and tell the player. Run `p1s stop` only when the player says so, or when the print is plainly ruined and continuing risks the printer.
 5. When the watch exits, report the outcome. It is already written on the print record; add what you saw in `notes`.
