@@ -1,25 +1,7 @@
-# Machine-local tool settings. Design data lives in versions/, shoulders/ and slicer/.
-
-[slicer]
-# Bambu Studio's command line, here the Flathub package.
-command = ["flatpak", "run", "--command=bambu-studio", "com.bambulab.BambuStudio"]
-gui = ["flatpak", "run", "com.bambulab.BambuStudio"]
-# System presets that slicer profiles name; Bambu Studio keeps them updated here.
-profiles = "~/.var/app/com.bambulab.BambuStudio/config/BambuStudio/system/BBL"
+# Workbench settings. Design data lives in versions/, shoulders/ and slicer/;
+# slicer and printer settings are p1s's (~/.config/p1s/config.toml).
 
 [materials]
 # Material profile (materials/<name>.toml) used when a command gets no --material.
 # A material names the slicer profiles for each part and the filament-dependent fit.
 default = "petg-basic"
-
-[printer]
-# Printing from srw over the LAN (LAN-only Developer Mode). Host, serial and
-# access code are machine-local: printer.local.toml (ignored by git) or
-# BAMBU_HOST, BAMBU_SERIAL, BAMBU_ACCESS_CODE. Without them the printer is found
-# by its discovery broadcast and Bambu Studio's saved access code is used.
-spools = "auto"                     # match slice filament types to loaded spools, or ams_mapping slots
-file_url = "file:///sdcard/{file}"  # where P1 and X1 firmware find uploaded jobs
-bed_leveling = true
-flow_calibration = true
-vibration_calibration = true
-timelapse = false

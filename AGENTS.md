@@ -34,16 +34,17 @@ A new filament gets a new material file, copied from the closest existing one, a
 
 The printer may be unattended, so check before starting, then follow the print.
 
-1. `srw printer status`: the printer is idle with no errors.
-2. `srw printer snapshot`, then look at the image. Print only if the build plate is on the bed and empty. A previous print, scraps or tools on the plate mean stop and tell the player.
+1. `p1s status`: the printer is idle with no errors.
+2. `p1s snapshot`, then look at the image. Print only if the build plate is on the bed and empty. A previous print, scraps or tools on the plate mean stop and tell the player.
 3. `srw print <id> --dry-run`, then `srw print <id>`. If a check fails, report it. Do not work around it with `--spool` unless the player named a spool.
-4. Run `srw printer watch` in the background and look at `builds/printer/latest.jpg` as frames arrive. Check most closely around the first layer, about 10 minutes in. Spaghetti, a part loose or knocked over, an empty plate partway through, or a blob growing on the nozzle are failures. Then run `srw printer pause` and tell the player. Run `srw printer stop` only when the player says so, or when the print is plainly ruined and continuing risks the printer.
+4. Run `srw watch` in the background and look at the frames it names as they arrive. Check most closely around the first layer, about 10 minutes in, and near the end of tall parts. Spaghetti, a part loose or knocked over, an empty plate partway through, or a blob growing on the nozzle are failures. Then run `p1s pause` and tell the player. Run `p1s stop` only when the player says so, or when the print is plainly ruined and continuing risks the printer.
 5. When the watch exits, report the outcome. It is already written on the print record; add what you saw in `notes`.
 
 Never send raw G-code, change temperatures or move axes, and never change the printer's settings or firmware. Those need someone at the printer.
 
 ## Changing code
 
+- Slicing and printer code is in [p1s](https://github.com/brnzhg/p1s) (`~/Projects/p1s`); `slicing.py` here only calls it. Fix slicer and printer problems there.
 - Workbench code adapts library interfaces to version files, builds and slicing. It holds no geometry. Geometry changes belong in the library, generalized so that another player could use them.
 - Library changes happen in `ShoulderRest/` on a branch. Run its checks, commit there, then commit the submodule pointer here in a separate commit. Player data (scans, fitted placements, tuned parameters) stays in this repository.
 - Shoulder scans live in `shoulders/<name>/` and are tracked with Git LFS. Never edit a scan in place. Add a new directory instead, because existing versions reference the old one by name.

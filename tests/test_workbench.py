@@ -1,6 +1,5 @@
 """Workbench checks: config handling, placement math, versions, presets and a smoke build."""
 
-import json
 import os
 import shutil
 import tempfile
@@ -16,7 +15,6 @@ from rest_workbench.config import deep_merge, flatten, to_dataclass, to_table
 from rest_workbench.placement import (
     Adjustment, adjust, fitted_violin_location, relative_move, rest_pose,
 )
-from rest_workbench.slicing import _preset_index, apply_overrides, flatten_preset
 from shoulder_rest.parts.rest.w_rest import WHeadParameters, WRestParameters
 
 REPO = Path(__file__).resolve().parents[1]
@@ -95,36 +93,6 @@ class PlacementTests(unittest.TestCase):
             Adjustment.from_table({"pivot": "elbow"})
         with self.assertRaisesRegex(ValueError, "Unknown"):
             Adjustment.from_table({"rotation": [0, 0, 1]})
-
-
-class PresetTests(unittest.TestCase):
-    def test_flatten_follows_inherits_and_includes(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "process").mkdir()
-            presets = {
-                "base": {"name": "base", "wall_loops": "2", "layer_height": "0.2"},
-                "template": {"name": "template", "start_gcode": "G28"},
-                "child": {"name": "child", "inherits": "base", "include": ["template"],
-                          "wall_loops": "3", "instantiation": "true"},
-            }
-            for name, preset in presets.items():
-                (root / "process" / f"{name}.json").write_text(json.dumps(preset))
-            _preset_index.cache_clear()
-            flat = flatten_preset("process", "child", root)
-            self.assertEqual(flat["wall_loops"], "3")
-            self.assertEqual(flat["layer_height"], "0.2")
-            self.assertEqual(flat["start_gcode"], "G28")
-            self.assertNotIn("inherits", flat)
-            with self.assertRaisesRegex(ValueError, "close"):
-                flatten_preset("process", "chlid", root)
-
-    def test_overrides_use_bambu_encoding(self) -> None:
-        result = apply_overrides(
-            {"wall_loops": "2", "fan": ["40", "40"]},
-            {"wall_loops": 4, "fan": 20, "enable_support": True},
-        )
-        self.assertEqual(result, {"wall_loops": "4", "fan": ["20", "20"], "enable_support": "1"})
 
 
 class VersionTests(unittest.TestCase):
